@@ -347,8 +347,8 @@ func TestSessionHijack(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", resp.StatusCode)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", resp.StatusCode)
 	}
 	if names := listNames(t, eng); !slices.Contains(names, "alpha__echo") {
 		t.Error("the session's owner lost access")
@@ -505,12 +505,9 @@ func TestUnknownSessionRejected(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("attempt %d: status = %d, want 403", i, resp.StatusCode)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("attempt %d: status = %d, want 404", i, resp.StatusCode)
 		}
-	}
-	if n := h.gw.sessions.len(); n != 0 {
-		t.Errorf("%d sessions recorded from a client-supplied header", n)
 	}
 }
 
@@ -529,8 +526,8 @@ func TestClosedSessionCannotBeReclaimed(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", resp.StatusCode)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", resp.StatusCode)
 	}
 }
 
@@ -563,8 +560,8 @@ func TestUnauthenticatedDeleteRefused(t *testing.T) {
 	if code := rawRequest(t, http.MethodDelete, h.url, "", sid); code != http.StatusUnauthorized {
 		t.Fatalf("DELETE without credentials = %d, want 401", code)
 	}
-	if code := rawRequest(t, http.MethodDelete, h.url, internsKey, sid); code != http.StatusForbidden {
-		t.Fatalf("DELETE by another caller = %d, want 403", code)
+	if code := rawRequest(t, http.MethodDelete, h.url, internsKey, sid); code != http.StatusNotFound {
+		t.Fatalf("DELETE by another caller = %d, want 404", code)
 	}
 	if names := listNames(t, eng); !slices.Contains(names, "alpha__echo") {
 		t.Error("session ended by someone who does not own it")
@@ -579,7 +576,7 @@ func TestOwnerDeleteUnbinds(t *testing.T) {
 	if code := rawRequest(t, http.MethodDelete, h.url, engKey, sid); code >= 300 {
 		t.Fatalf("owner DELETE = %d", code)
 	}
-	if h.gw.sessions.known(sid) {
-		t.Error("session still bound after its owner ended it")
+	if code := rawRequest(t, http.MethodPost, h.url, engKey, sid); code != http.StatusNotFound {
+		t.Fatalf("POST on the ended session = %d, want 404", code)
 	}
 }

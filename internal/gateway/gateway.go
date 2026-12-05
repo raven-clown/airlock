@@ -45,7 +45,6 @@ type Gateway struct {
 	log        *slog.Logger
 	mcp        *server.MCPServer
 	streamable *server.StreamableHTTPServer
-	sessions   *sessions
 	refreshMu  sync.Mutex
 	known      atomic.Pointer[map[string]bool]
 }
@@ -56,12 +55,9 @@ func New(opts Options) *Gateway {
 	if log == nil {
 		log = slog.Default()
 	}
-	g := &Gateway{opts: opts, log: log, sessions: newSessions()}
+	g := &Gateway{opts: opts, log: log}
 
 	hooks := &server.Hooks{}
-	hooks.AddOnUnregisterSession(func(_ context.Context, s server.ClientSession) {
-		g.sessions.unbind(s.SessionID())
-	})
 	hooks.AddBeforeCallTool(g.auditDenied)
 
 	g.mcp = server.NewMCPServer("airlock", opts.Version,
@@ -72,6 +68,8 @@ func New(opts Options) *Gateway {
 	)
 	g.streamable = server.NewStreamableHTTPServer(g.mcp,
 		server.WithStateful(true),
+		// Sessions belong to the caller that opened them; mcp-go answers 404 to anyone else.
+		server.WithSessionOwner(sessionOwner),
 		server.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context {
 			if id, ok := auth.FromContext(r.Context()); ok {
 				ctx = auth.WithIdentity(ctx, id)
@@ -94,26 +92,20 @@ func (g *Gateway) MCPServer() *server.MCPServer { return g.mcp }
 // httpx.Front around it to sign the caller in.
 func (g *Gateway) HTTPHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, ok := auth.FromContext(r.Context())
-		if !ok {
+		if _, ok := auth.FromContext(r.Context()); !ok {
 			httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "a valid API key or token is required")
 			return
 		}
-		sid := r.Header.Get("Mcp-Session-Id")
-		if sid == "" {
-			g.streamable.ServeHTTP(&mintWriter{ResponseWriter: w, sessions: g.sessions, subject: id.Subject}, r)
-			return
-		}
-		if !g.sessions.allow(sid, id.Subject) {
-			g.log.Warn("unknown session or another caller's session", "subject", id.Subject, "request_id", r.Header.Get("X-Request-Id"))
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
 		g.streamable.ServeHTTP(w, r)
-		if r.Method == http.MethodDelete {
-			g.sessions.unbind(sid)
-		}
 	})
+}
+
+// sessionOwner names the caller a new session belongs to.
+func sessionOwner(r *http.Request) string {
+	if id, ok := auth.FromContext(r.Context()); ok {
+		return id.Subject
+	}
+	return ""
 }
 
 // ServeStdio serves one client over in and out as id, until ctx ends or in closes.
