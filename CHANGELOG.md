@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A session belongs to the caller that opened it, through mcp-go's `WithSessionOwner` (mark3labs/mcp-go#1313). Another caller's session ID now gets 404 `Not Found` instead of 403. Airlock's own session table is gone, so its per-caller cap and idle expiry went with it.
 - An error for unset `${NAME}` variables in a config value names all of them once, in the order they appear: `variables GITHUB_TOKEN, SLACK_TOKEN are not set`. One missing name keeps the old wording.
 - A config value that already holds a literal `${NAME:-text}` is now expanded, since `:-` is read as a default. A value that held such text before needs a variable set for it, or its default changed.
+- Built with Go 1.27.5, which fixes vulnerabilities in the standard library's `net/http` and `encoding/json`.
 
 ## [0.2.0] - 2026-11-21
 
