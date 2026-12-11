@@ -162,7 +162,17 @@ role_bindings:
 
 MCP clients find the provider through `/.well-known/oauth-protected-resource`, which a 401 points at. Set `settings.public_url` to the address clients use, such as `https://airlock.example.com`: without it, that link is built from the request's `Host` header. API keys (`alk_...`) keep working beside OIDC.
 
-The admin API has three roles, bound to the same subjects as rules: `member` reads its own identity, tools and audit records, `viewer` reads everything and may call `/check`, and `admin` changes things. An `admin` can add stdio servers, which run commands on the airlock host, so the role is as strong as a shell there. `stdio.allowed_commands` in the file narrows which programs the API may start, but not the arguments they get.
+The admin API has three roles, bound to the same subjects as rules: `member` reads its own identity, tools and audit records, `viewer` reads everything and may call `/check`, and `admin` changes things. An `admin` can add stdio servers, which run commands on the airlock host, so the role is as strong as a shell there. `stdio.allowed_commands` in the file narrows which programs the API may start. A plain pattern allows any arguments, so an allowed interpreter with `-c` or `-e` runs anything. An entry with `args` also pins the arguments: each must match the pattern at its place, with none missing and none extra.
+
+```yaml
+stdio:
+  allowed_commands:
+    - "mcp-*"
+    - command: npx
+      args: ["-y", "@modelcontextprotocol/server-*"]
+```
+
+In a pinned argument, `*` matches any run of characters, including `@`, `:` and `/`. A pattern such as `server-*` therefore also matches `server-x@https://host/p.tgz`, so write the full package name when you can.
 
 ## Limits
 

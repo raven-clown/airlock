@@ -124,7 +124,8 @@ paths:
         Add a server. Values of `env`, and of headers whose name looks secret (Authorization,
         Cookie, or holding key, token, secret or auth), must be `${VAR}` references, resolved
         from airlock's environment when the server starts. A stdio command must match
-        `stdio.allowed_commands` when the file sets it.
+        `stdio.allowed_commands` when the file sets it, and so must its arguments when the
+        matching entry pins them.
       requestBody:
         required: true
         content:

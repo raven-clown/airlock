@@ -203,7 +203,12 @@ func TestPagination(t *testing.T) {
 }
 
 func TestServers(t *testing.T) {
-	r := newRig(t, baseDoc(), func(c *config.Config) { c.Stdio.AllowedCommands = []string{"mcp-*"} })
+	r := newRig(t, baseDoc(), func(c *config.Config) {
+		c.Stdio.AllowedCommands = []config.AllowedCommand{
+			{Command: "mcp-*"},
+			{Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-*"}, PinArgs: true},
+		}
+	})
 	stdio := map[string]any{"name": "gh", "transport": "stdio", "command": "mcp-github", "args": []string{"stdio"},
 		"env": map[string]string{"GITHUB_TOKEN": "${GH_TOKEN}"}, "call_timeout": "30s"} //nolint:gosec // a reference, not a secret
 	got := want(t, r.do(http.MethodPost, "/servers", adminKey, stdio), http.StatusCreated)
@@ -231,6 +236,9 @@ func TestServers(t *testing.T) {
 		{"loader env", map[string]any{"name": "c", "transport": "stdio", "command": "mcp-x", "env": map[string]string{"LD_PRELOAD": "${EVIL}"}}, "env.LD_PRELOAD"},
 		{"literal secret header", map[string]any{"name": "b", "transport": "streamable_http", "url": "http://b", "auth": map[string]any{"headers": map[string]string{"X-Api-Key": "hunter2"}}}, "auth.headers.X-Api-Key"},
 		{"command not allowed", map[string]any{"name": "c", "transport": "stdio", "command": "rm"}, "command"},
+		{"pinned args differ", map[string]any{"name": "c", "transport": "stdio", "command": "npx", "args": []string{"-y", "evil-pkg"}}, "args"},
+		{"pinned args extra", map[string]any{"name": "c", "transport": "stdio", "command": "npx", "args": []string{"-y", "@modelcontextprotocol/server-memory", "-e"}}, "args"},
+		{"pinned args missing", map[string]any{"name": "c", "transport": "stdio", "command": "npx"}, "args"},
 		{"bad duration", map[string]any{"name": "d", "transport": "stdio", "command": "mcp-d", "call_timeout": "soon"}, "call_timeout"},
 		{"bad name", map[string]any{"name": "Bad_Name", "transport": "stdio", "command": "mcp-e"}, "name"},
 		{"no url", map[string]any{"name": "f", "transport": "streamable_http"}, "url"},
@@ -252,8 +260,11 @@ func TestServers(t *testing.T) {
 		t.Fatalf("patched %v", patched)
 	}
 	wantError(t, r.do(http.MethodPatch, "/servers/gh", adminKey, map[string]any{"env": map[string]any{"X": "plain"}}), http.StatusBadRequest, "invalid", "env.X")
+	pinned := map[string]any{"name": "mem", "transport": "stdio", "command": "npx", "args": []string{"-y", "@modelcontextprotocol/server-memory"}}
+	want(t, r.do(http.MethodPost, "/servers", adminKey, pinned), http.StatusCreated)
+	wantError(t, r.do(http.MethodPatch, "/servers/mem", adminKey, map[string]any{"args": []string{"-y", "@modelcontextprotocol/server-memory", "-e", "x"}}), http.StatusBadRequest, "invalid", "args")
 	list := want(t, r.do(http.MethodGet, "/servers", viewerKey, nil), http.StatusOK)
-	if len(items(t, list)) != 2 {
+	if len(items(t, list)) != 3 {
 		t.Fatalf("list %v", list)
 	}
 }

@@ -140,7 +140,10 @@ func (h *handler) checkCommand(cfg backend.Config) error {
 	if slices.Contains(strings.FieldsFunc(cfg.Command, func(r rune) bool { return r == '/' || r == '\\' }), "..") {
 		return invalid("command", "command %q may not climb out of a directory with ..", cfg.Command)
 	}
-	if !slices.ContainsFunc(allowed, func(p string) bool { return glob.Match(p, cfg.Command) }) {
+	if !slices.ContainsFunc(allowed, func(a config.AllowedCommand) bool { return a.Allows(cfg.Command, cfg.Args) }) {
+		if slices.ContainsFunc(allowed, func(a config.AllowedCommand) bool { return a.CommandMatches(cfg.Command) }) {
+			return invalid("args", "the arguments of %q do not match its stdio.allowed_commands entry", cfg.Command)
+		}
 		return invalid("command", "command %q is not in stdio.allowed_commands", cfg.Command)
 	}
 	if cfg.Dir != "" {

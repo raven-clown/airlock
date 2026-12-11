@@ -346,7 +346,7 @@ The admin API uses the same identities as `/mcp`. Access to it comes from `role_
 
 These are the three roles every project in the set shares. A caller with no binding gets 403 on every admin route. On first start airlock also creates a binding of `*` to `member`, so every logged-in person can see their own tools and keys. An admin can delete it. MCP tool rules and admin roles are separate, so being allowed to call tools never grants admin access.
 
-An admin can create stdio servers, which means running commands on the airlock host. The docs say this plainly: the `admin` role is as strong as a shell on that machine. `stdio.allowed_commands` (a list of globs, empty means any) narrows what can be started, and it can only be set in the file, never through the API.
+An admin can create stdio servers, which means running commands on the airlock host. The docs say this plainly: the `admin` role is as strong as a shell on that machine. `stdio.allowed_commands` (a list of globs, empty means any) narrows what can be started. An entry may be a mapping with `command` and `args` to pin the arguments too, each matched against the pattern at its place with none missing or extra, while a plain glob allows any arguments. The list can only be set in the file, never through the API.
 
 ## Admin API
 
@@ -640,4 +640,3 @@ Planned for v0.3.0, moved out of the v0.2.0 plan (`docs/plans/2026-11-21-v0.2.0-
 - encrypted secret literals, personal API keys
 - the admin API endpoints listed under Endpoints, and `profiles_file`
 - `airlock check`, `airlock tools` and `airlock validate`
-- pinning the arguments of commands in `stdio.allowed_commands`, which today limits the program but not its arguments

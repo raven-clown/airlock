@@ -19,6 +19,7 @@ import (
 	"github.com/raven-clown/airlock/backend"
 	"github.com/raven-clown/airlock/internal/limits"
 	"github.com/raven-clown/airlock/internal/naming"
+	"github.com/raven-clown/airlock/policy/glob"
 	"github.com/raven-clown/airlock/policy/rules"
 )
 
@@ -108,9 +109,89 @@ type RoleBinding struct {
 
 // StdioConfig holds settings for serve --stdio.
 type StdioConfig struct {
-	Identity        string   `yaml:"identity"`
-	Groups          []string `yaml:"groups"`
-	AllowedCommands []string `yaml:"allowed_commands"`
+	Identity        string           `yaml:"identity"`
+	Groups          []string         `yaml:"groups"`
+	AllowedCommands []AllowedCommand `yaml:"allowed_commands"`
+}
+
+// AllowedCommand is one stdio.allowed_commands entry. A plain string is a command pattern
+// that allows any arguments. A mapping with args also pins the arguments: each one must
+// match the pattern at its place, with none missing and none extra.
+type AllowedCommand struct {
+	Command string
+	Args    []string
+	// PinArgs is set when the entry lists args, so that `args: []` allows no arguments.
+	PinArgs bool
+}
+
+// UnmarshalYAML reads either form of an entry.
+func (a *AllowedCommand) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		*a = AllowedCommand{}
+		return n.Decode(&a.Command)
+	}
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("line %d: an allowed_commands entry is a command pattern or a mapping with command and args", n.Line)
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if k := n.Content[i].Value; k != "command" && k != "args" {
+			return fmt.Errorf("line %d: field %s not found in an allowed_commands entry", n.Content[i].Line, k)
+		}
+	}
+	var raw struct {
+		Command string    `yaml:"command"`
+		Args    *[]string `yaml:"args"`
+	}
+	if err := n.Decode(&raw); err != nil {
+		return err
+	}
+	if raw.Command == "" {
+		return fmt.Errorf("line %d: an allowed_commands entry needs a command", n.Line)
+	}
+	*a = AllowedCommand{Command: raw.Command}
+	if raw.Args != nil {
+		a.Args, a.PinArgs = *raw.Args, true
+	}
+	return nil
+}
+
+// MarshalYAML writes the entry back in the form it was read in.
+func (a AllowedCommand) MarshalYAML() (any, error) {
+	if !a.PinArgs {
+		return a.Command, nil
+	}
+	args := a.Args
+	if args == nil {
+		args = []string{}
+	}
+	return struct {
+		Command string   `yaml:"command"`
+		Args    []string `yaml:"args"`
+	}{a.Command, args}, nil
+}
+
+// CommandMatches reports whether command matches the entry's command pattern.
+func (a AllowedCommand) CommandMatches(command string) bool {
+	return glob.Match(a.Command, command)
+}
+
+// Allows reports whether the entry allows command run with args.
+func (a AllowedCommand) Allows(command string, args []string) bool {
+	if !a.CommandMatches(command) {
+		return false
+	}
+	if !a.PinArgs {
+		return true
+	}
+	if len(args) != len(a.Args) {
+		return false
+	}
+	for i, p := range a.Args {
+		if !glob.Match(p, args[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // Audit configures audit records.

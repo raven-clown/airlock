@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/raven-clown/airlock/policy/rules"
 )
 
@@ -317,5 +319,93 @@ func TestLoad(t *testing.T) {
 	}
 	if _, err := Load(filepath.Join(t.TempDir(), "missing.yaml"), envOf(nil)); err == nil {
 		t.Fatal("missing file loaded")
+	}
+}
+
+func TestAllowedCommandsParse(t *testing.T) {
+	doc := `stdio:
+  allowed_commands:
+    - "mcp-*"
+    - command: npx
+      args: ["-y", "@modelcontextprotocol/server-*"]
+    - command: mcp-quiet
+      args: []
+`
+	got, err := Parse([]byte(doc), envOf(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []AllowedCommand{
+		{Command: "mcp-*"},
+		{Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-*"}, PinArgs: true},
+		{Command: "mcp-quiet", Args: []string{}, PinArgs: true},
+	}
+	if !reflect.DeepEqual(got.Stdio.AllowedCommands, want) {
+		t.Fatalf("allowed_commands = %+v, want %+v", got.Stdio.AllowedCommands, want)
+	}
+	out, err := yaml.Marshal(got.Stdio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back StdioConfig
+	if err := yaml.Unmarshal(out, &back); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(back.AllowedCommands, want) {
+		t.Fatalf("round trip = %+v, want %+v", back.AllowedCommands, want)
+	}
+}
+
+func TestAllowedCommandsParseErrors(t *testing.T) {
+	tests := []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{"unknown key", "stdio:\n  allowed_commands:\n    - command: npx\n      argv: [\"-y\"]\n", "argv"},
+		{"no command", "stdio:\n  allowed_commands:\n    - args: [\"-y\"]\n", "needs a command"},
+		{"list entry", "stdio:\n  allowed_commands:\n    - [npx]\n", "command pattern or a mapping"},
+		{"args not a list", "stdio:\n  allowed_commands:\n    - command: npx\n      args: -y\n", "line 4"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Parse([]byte(tc.doc), envOf(nil))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want it to mention %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestAllowedCommandAllows(t *testing.T) {
+	plain := AllowedCommand{Command: "mcp-*"}
+	pinned := AllowedCommand{Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-*"}, PinArgs: true}
+	none := AllowedCommand{Command: "mcp-quiet", PinArgs: true}
+	tests := []struct {
+		name    string
+		entry   AllowedCommand
+		command string
+		args    []string
+		want    bool
+	}{
+		{"plain, any args", plain, "mcp-github", []string{"stdio", "-e", "anything"}, true},
+		{"plain, no args", plain, "mcp-github", nil, true},
+		{"plain, other command", plain, "python", nil, false},
+		{"pinned, matching", pinned, "npx", []string{"-y", "@modelcontextprotocol/server-memory"}, true},
+		{"pinned, other command", pinned, "node", []string{"-y", "@modelcontextprotocol/server-memory"}, false},
+		{"pinned, arg differs", pinned, "npx", []string{"-y", "evil-pkg"}, false},
+		{"pinned, args out of place", pinned, "npx", []string{"@modelcontextprotocol/server-memory", "-y"}, false},
+		{"pinned, extra arg", pinned, "npx", []string{"-y", "@modelcontextprotocol/server-memory", "-e"}, false},
+		{"pinned, missing arg", pinned, "npx", []string{"-y"}, false},
+		{"pinned, no args", pinned, "npx", nil, false},
+		{"pinned empty, no args", none, "mcp-quiet", nil, true},
+		{"pinned empty, an arg", none, "mcp-quiet", []string{"-v"}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.entry.Allows(tc.command, tc.args); got != tc.want {
+				t.Fatalf("Allows(%q, %q) = %v, want %v", tc.command, tc.args, got, tc.want)
+			}
+		})
 	}
 }
